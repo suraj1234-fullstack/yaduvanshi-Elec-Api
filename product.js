@@ -1,0 +1,24 @@
+import mongoose from 'mongoose';
+
+const specItemSchema = new mongoose.Schema(
+  {
+    label: { type: String, required: true, trim: true },
+    value: { type: String, required: true, trim: true }
+  },
+  { _id: false }
+);
+
+const productSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    category: { type: String, default: 'Control Panels', trim: true },
+    brand: { type: String, default: 'Yaduvanshi Electronics', trim: true },
+    description: { type: String, default: '', trim: true },
+    specs: { type: [specItemSchema], default: [] },
+    imageUrl: { type: String, default: '' }, // Compressed WebP file URL
+    imageSizeKB: { type: Number, default: 0 }
+  },
+  { timestamps: true }
+);
+
+export default mongoose.model('Product', productSchema);
