@@ -52,6 +52,8 @@ app.get('/api/products', async (req, res) => {
 app.post('/api/products', upload.single('image'), async (req, res) => {
   try {
     const { name, category, brand, description } = req.body;
+        const price = req.body.price !== undefined ? String(req.body.price).trim() : '';
+
     if (!name || !name.trim()) {
       return res.status(400).json({ message: 'Product name is required' });
     }
@@ -93,6 +95,7 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
       category: category?.trim() || 'Control Panels',
       brand: brand?.trim() || 'Yaduvanshi Electronics',
       description: description?.trim() || '',
+      price,
       specs: parsedSpecs,
       imageUrl,
       imageSizeKB
@@ -107,6 +110,53 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
 // Delete product + remove its uploaded WebP file if present
 app.delete('/api/products/:id', async (req, res) => {
   try {
+    // Update existing product (fields + optional new image)
+app.put('/api/products/:id', upload.single('image'), async (req, res) => {
+  try {
+    const existing = await Product.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
+    const updateData = {};
+    if (req.body.name !== undefined) updateData.name = String(req.body.name).trim();
+    if (req.body.category !== undefined) updateData.category = String(req.body.category).trim();
+    if (req.body.brand !== undefined) updateData.brand = String(req.body.brand).trim();
+    if (req.body.price !== undefined) updateData.price = String(req.body.price).trim();
+    if (req.body.description !== undefined) updateData.description = String(req.body.description).trim();
+
+    if (req.body.specs !== undefined) {
+      const rawSpecs = typeof req.body.specs === 'string' ? JSON.parse(req.body.specs) : req.body.specs;
+      if (Array.isArray(rawSpecs)) {
+        updateData.specs = rawSpecs
+          .filter((s) => s && s.label && s.value)
+          .map((s) => ({ label: String(s.label).trim(), value: String(s.value).trim() }));
+      }
+    }
+
+    if (req.file) {
+      const fileName = `${Date.now()}-${Math.round(Math.random() * 1e6)}.webp`;
+      const outPath = path.join(uploadsDir, fileName);
+      const compressedBuffer = await sharp(req.file.buffer)
+        .resize({ width: 1000, withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toBuffer();
+      await fs.writeFile(outPath, compressedBuffer);
+      updateData.imageSizeKB = Number((compressedBuffer.length / 1024).toFixed(1));
+      updateData.imageUrl = `${req.protocol}://${req.get('host')}/uploads/${fileName}`;
+
+      if (existing.imageUrl && existing.imageUrl.includes('/uploads/')) {
+        await fs.unlink(path.join(uploadsDir, path.basename(existing.imageUrl))).catch(() => {});
+      }
+    }
+
+    const updated = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
+    res.json(updated);
+  } catch (err) {
+    res.status(400).json({ message: err.message || 'Failed to update product' });
+  }
+});
+
     const deleted = await Product.findByIdAndDelete(req.params.id);
     if (!deleted) {
       return res.status(404).json({ message: 'Product not found' });
