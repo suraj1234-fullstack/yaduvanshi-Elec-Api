@@ -51,8 +51,9 @@ app.get('/api/products', async (req, res) => {
 // Create product with compressed WebP file + imageUrl + dynamic specs
 app.post('/api/products', upload.single('image'), async (req, res) => {
   try {
-    const { name, category, brand, description } = req.body;
-        const price = req.body.price !== undefined ? String(req.body.price).trim() : '';
+
+        const { name, category, brand, description } = req.body;
+    const price = req.body.price !== undefined ? String(req.body.price).trim() : '';
 
     if (!name || !name.trim()) {
       return res.status(400).json({ message: 'Product name is required' });
@@ -107,9 +108,7 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
   }
 });
 
-// Delete product + remove its uploaded WebP file if present
-app.delete('/api/products/:id', async (req, res) => {
-  try {
+
     // Update existing product (fields + optional new image)
 app.put('/api/products/:id', upload.single('image'), async (req, res) => {
   try {
@@ -157,6 +156,9 @@ app.put('/api/products/:id', upload.single('image'), async (req, res) => {
   }
 });
 
+// Delete product + remove its uploaded WebP file if present
+app.delete('/api/products/:id', async (req, res) => {
+  try {
     const deleted = await Product.findByIdAndDelete(req.params.id);
     if (!deleted) {
       return res.status(404).json({ message: 'Product not found' });
@@ -172,6 +174,8 @@ app.put('/api/products/:id', upload.single('image'), async (req, res) => {
     res.status(400).json({ message: 'Invalid product ID' });
   }
 });
+
+    
 
 app.listen(PORT, () => {
   console.log(`API running on http://localhost:${PORT}`);
