@@ -17,7 +17,9 @@ const productSchema = new mongoose.Schema(
     price: { type: String, default: '', trim: true },
     specs: { type: [specItemSchema], default: [] },
     imageUrl: { type: String, default: '' }, // Compressed WebP file URL
-    imageSizeKB: { type: Number, default: 0 }
+    imageSizeKB: { type: Number, default: 0 },
+        imagePublicId: { type: String, default: '' }
+
   },
   { timestamps: true }
 );

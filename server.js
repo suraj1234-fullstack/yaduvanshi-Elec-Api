@@ -5,8 +5,25 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import sharp from 'sharp';
 import fs from 'fs/promises';
-import path from 'path';
+import { v2 as cloudinary } from 'cloudinary';
+import streamifier from 'streamifier';
 import Product from './product.js';
+import path from 'path'
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET
+});
+
+const uploadToCloudinary = (buffer, folder = 'yaduvanshi-electronics') =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder, resource_type: 'image', format: 'webp' },
+      (err, result) => (err ? reject(err) : resolve(result))
+    );
+    streamifier.createReadStream(buffer).pipe(stream);
+  });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -81,15 +98,20 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
       const fileName = `${Date.now()}-${Math.round(Math.random() * 1e6)}.webp`;
       const outPath = path.join(uploadsDir, fileName);
 
-      const compressedBuffer = await sharp(req.file.buffer)
+
+
+            const compressedBuffer = await sharp(req.file.buffer)
+                .rotate()
         .resize({ width: 1000, withoutEnlargement: true })
-        .webp({ quality: 80 })
+        .webp({ quality: 78 })
         .toBuffer();
 
-      await fs.writeFile(outPath, compressedBuffer);
+      const uploaded = await uploadToCloudinary(compressedBuffer);
       imageSizeKB = Number((compressedBuffer.length / 1024).toFixed(1));
-      imageUrl = `${req.protocol}://${req.get('host')}/uploads/${fileName}`;
+      imageUrl = uploaded.secure_url;
     }
+
+
 
     const created = await Product.create({
       name: name.trim(),
@@ -136,18 +158,23 @@ app.put('/api/products/:id', upload.single('image'), async (req, res) => {
     if (req.file) {
       const fileName = `${Date.now()}-${Math.round(Math.random() * 1e6)}.webp`;
       const outPath = path.join(uploadsDir, fileName);
-      const compressedBuffer = await sharp(req.file.buffer)
-        .resize({ width: 1000, withoutEnlargement: true })
-        .webp({ quality: 80 })
-        .toBuffer();
-      await fs.writeFile(outPath, compressedBuffer);
-      updateData.imageSizeKB = Number((compressedBuffer.length / 1024).toFixed(1));
-      updateData.imageUrl = `${req.protocol}://${req.get('host')}/uploads/${fileName}`;
 
-      if (existing.imageUrl && existing.imageUrl.includes('/uploads/')) {
-        await fs.unlink(path.join(uploadsDir, path.basename(existing.imageUrl))).catch(() => {});
-      }
+
+
+            const compressedBuffer = await sharp(req.file.buffer)
+
+
+                .rotate()
+        .resize({ width: 1000, withoutEnlargement: true })
+        .webp({ quality: 78 })
+        .toBuffer();
+
+      const uploaded = await uploadToCloudinary(compressedBuffer);
+      updateData.imageSizeKB = Number((compressedBuffer.length / 1024).toFixed(1));
+      updateData.imageUrl = uploaded.secure_url;
     }
+
+
 
     const updated = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
     res.json(updated);
