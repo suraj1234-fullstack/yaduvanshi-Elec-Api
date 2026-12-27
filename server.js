@@ -111,6 +111,16 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
       imageUrl = uploaded.secure_url;
     }
 
+    const uploaded = await uploadToCloudinary(compressedBuffer);
+      imageSizeKB = Number((compressedBuffer.length / 1024).toFixed(1));
+      imageUrl = uploaded.secure_url;
+      var imagePublicId = uploaded.public_id || '';
+    
+    const status = ['live', 'in_stock', 'made_to_order', 'draft', 'out_of_stock'].includes(req.body.status)
+      ? req.body.status
+      : 'live';
+    const featured = req.body.featured === 'true' || req.body.featured === true;
+
 
 
     const created = await Product.create({
@@ -194,6 +204,9 @@ app.delete('/api/products/:id', async (req, res) => {
     if (deleted.imageUrl && deleted.imageUrl.includes('/uploads/')) {
       const fileName = path.basename(deleted.imageUrl);
       await fs.unlink(path.join(uploadsDir, fileName)).catch(() => {});
+    }
+    if (deleted.imagePublicId) {
+      await cloudinary.uploader.destroy(deleted.imagePublicId).catch(() => {});
     }
 
     res.json({ message: 'Product deleted', id: req.params.id });

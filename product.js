@@ -18,7 +18,21 @@ const productSchema = new mongoose.Schema(
     specs: { type: [specItemSchema], default: [] },
     imageUrl: { type: String, default: '' }, // Compressed WebP file URL
     imageSizeKB: { type: Number, default: 0 },
-        imagePublicId: { type: String, default: '' }
+        
+
+
+        imagePublicId: { type: String, default: '' },
+    status: {
+      type: String,
+      enum: ['live', 'in_stock', 'made_to_order', 'draft', 'out_of_stock'],
+      default: 'live'
+    },
+    featured: { type: Boolean, default: false },
+    inquiryClicks: {
+      call: { type: Number, default: 0 },
+      email: { type: Number, default: 0 },
+      whatsapp: { type: Number, default: 0 }
+    }
 
   },
   { timestamps: true }
