@@ -17,11 +17,10 @@ const productSchema = new mongoose.Schema(
     price: { type: String, default: '', trim: true },
     specs: { type: [specItemSchema], default: [] },
     imageUrl: { type: String, default: '' }, // Compressed WebP file URL
+    images: { type: [String], default: [] }, // Up to 3 compressed WebP URLs
     imageSizeKB: { type: Number, default: 0 },
-        
-
-
-        imagePublicId: { type: String, default: '' },
+    imagePublicId: { type: String, default: '' },
+    imagePublicIds: { type: [String], default: [] },
     status: {
       type: String,
       enum: ['live', 'in_stock', 'made_to_order', 'draft', 'out_of_stock'],
@@ -31,12 +30,11 @@ const productSchema = new mongoose.Schema(
     inquiryClicks: {
       call: { type: Number, default: 0 },
       email: { type: Number, default: 0 },
-      whatsapp: { type: Number, default: 0 }
+      whatsapp: { type: Number, default: 0 },
+      quote: { type: Number, default: 0 }
     }
-
   },
   { timestamps: true }
 );
-
 
 export default mongoose.model('Product', productSchema);

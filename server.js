@@ -41,6 +41,30 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024 }
 });
 
+const productUploadMiddleware = upload.fields([
+  { name: 'image', maxCount: 1 },
+  { name: 'images', maxCount: 3 }
+]);
+
+const compressAndUploadFiles = async (files = []) => {
+  const results = [];
+  for (const file of files) {
+    const compressedBuffer = await sharp(file.buffer)
+      .rotate()
+      .resize({ width: 1000, withoutEnlargement: true })
+      .webp({ quality: 78 })
+      .toBuffer();
+
+    const uploaded = await uploadToCloudinary(compressedBuffer);
+    results.push({
+      url: uploaded.secure_url,
+      publicId: uploaded.public_id || '',
+      sizeKB: Number((compressedBuffer.length / 1024).toFixed(1))
+    });
+  }
+  return results;
+};
+
 // MongoDB Connection
 mongoose
   .connect(process.env.MONGO_URI)
@@ -59,7 +83,8 @@ const inquirySchema = new mongoose.Schema(
     email: { type: String, default: '', trim: true },
     productId: { type: String, default: '', trim: true },
     productName: { type: String, default: 'General Inquiry', trim: true },
-    type: { type: String, enum: ['email', 'quote', 'call'], default: 'email' },
+    type: { type: String, enum: ['email', 'quote', 'call'], default: 'quote' },
+    clickedAt: { type: Date, default: Date.now },
     status: { type: String, enum: ['new', 'contacted', 'quoted', 'won', 'closed'], default: 'new' },
     message: { type: String, default: '', trim: true }
   },
@@ -82,8 +107,8 @@ app.get('/api/products', async (req, res) => {
   }
 });
 
-// Create product with compressed WebP file + imageUrl + dynamic specs
-app.post('/api/products', upload.single('image'), async (req, res) => {
+// Create product with up to 3 compressed WebP images + dynamic specs
+app.post('/api/products', productUploadMiddleware, async (req, res) => {
   try {
     const { name, category, brand, description } = req.body;
     const price = req.body.price !== undefined ? String(req.body.price).trim() : '';
@@ -92,7 +117,6 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
       return res.status(400).json({ message: 'Product name is required' });
     }
 
-    // specs frontend se JSON string mein aayega: '[{"label":"Voltage","value":"415V"}]'
     let parsedSpecs = [];
     if (req.body.specs) {
       const rawSpecs =
@@ -107,22 +131,21 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
       }
     }
 
-    let imageUrl = '';
-    let imageSizeKB = 0;
-    let imagePublicId = '';
+    const rawFiles = [
+      ...(req.files?.images || []),
+      ...(req.files?.image || [])
+    ];
+    const dedupedFiles = Array.from(
+      new Map(rawFiles.map((f) => [`${f.originalname}-${f.size}`, f])).values()
+    ).slice(0, 3);
 
-    if (req.file) {
-      const compressedBuffer = await sharp(req.file.buffer)
-        .rotate()
-        .resize({ width: 1000, withoutEnlargement: true })
-        .webp({ quality: 78 })
-        .toBuffer();
+    const uploadedAssets = await compressAndUploadFiles(dedupedFiles);
+    const images = uploadedAssets.map((a) => a.url);
+    const imagePublicIds = uploadedAssets.map((a) => a.publicId).filter(Boolean);
 
-      const uploaded = await uploadToCloudinary(compressedBuffer);
-      imageSizeKB = Number((compressedBuffer.length / 1024).toFixed(1));
-      imageUrl = uploaded.secure_url;
-      imagePublicId = uploaded.public_id || '';
-    }
+    const imageUrl = images[0] || '';
+    const imageSizeKB = uploadedAssets[0]?.sizeKB || 0;
+    const imagePublicId = imagePublicIds[0] || '';
 
     const status = ['live', 'in_stock', 'made_to_order', 'draft', 'out_of_stock'].includes(req.body.status)
       ? req.body.status
@@ -137,8 +160,10 @@ app.post('/api/products', upload.single('image'), async (req, res) => {
       price,
       specs: parsedSpecs,
       imageUrl,
+      images,
       imageSizeKB,
       imagePublicId,
+      imagePublicIds,
       status,
       featured
     });
@@ -170,8 +195,8 @@ app.post('/api/products/:id/track', async (req, res) => {
   }
 });
 
-// Update existing product (fields + optional new image)
-app.put('/api/products/:id', upload.single('image'), async (req, res) => {
+// Update existing product (fields + optional up to 3 new images)
+app.put('/api/products/:id', productUploadMiddleware, async (req, res) => {
   try {
     const existing = await Product.findById(req.params.id);
     if (!existing) {
@@ -200,21 +225,41 @@ app.put('/api/products/:id', upload.single('image'), async (req, res) => {
       }
     }
 
-    if (req.file) {
-      const compressedBuffer = await sharp(req.file.buffer)
-        .rotate()
-        .resize({ width: 1000, withoutEnlargement: true })
-        .webp({ quality: 78 })
-        .toBuffer();
-
-      const uploaded = await uploadToCloudinary(compressedBuffer);
-      updateData.imageSizeKB = Number((compressedBuffer.length / 1024).toFixed(1));
-      updateData.imageUrl = uploaded.secure_url;
-      updateData.imagePublicId = uploaded.public_id || '';
-
-      if (existing.imagePublicId) {
-        await cloudinary.uploader.destroy(existing.imagePublicId).catch(() => {});
+    let keptExistingUrls = Array.isArray(existing.images) ? [...existing.images] : [];
+    if (req.body.existingImages !== undefined) {
+      const parsedKept =
+        typeof req.body.existingImages === 'string'
+          ? JSON.parse(req.body.existingImages)
+          : req.body.existingImages;
+      if (Array.isArray(parsedKept)) {
+        keptExistingUrls = parsedKept.filter(Boolean).slice(0, 3);
       }
+    }
+
+    const rawFiles = [
+      ...(req.files?.images || []),
+      ...(req.files?.image || [])
+    ];
+    const dedupedFiles = Array.from(
+      new Map(rawFiles.map((f) => [`${f.originalname}-${f.size}`, f])).values()
+    ).slice(0, 3);
+
+    if (dedupedFiles.length > 0) {
+      const uploadedAssets = await compressAndUploadFiles(dedupedFiles);
+      const newUrls = uploadedAssets.map((a) => a.url);
+      const newPublicIds = uploadedAssets.map((a) => a.publicId).filter(Boolean);
+
+      const mergedImages = Array.from(new Set([...newUrls, ...keptExistingUrls])).slice(0, 3);
+      updateData.images = mergedImages;
+      updateData.imageUrl = mergedImages[0] || '';
+      updateData.imageSizeKB = uploadedAssets[0]?.sizeKB || existing.imageSizeKB || 0;
+      updateData.imagePublicId = newPublicIds[0] || existing.imagePublicId || '';
+      updateData.imagePublicIds = Array.from(
+        new Set([...newPublicIds, ...(existing.imagePublicIds || [])])
+      ).slice(0, 3);
+    } else if (req.body.existingImages !== undefined) {
+      updateData.images = keptExistingUrls;
+      updateData.imageUrl = keptExistingUrls[0] || '';
     }
 
     const updated = await Product.findByIdAndUpdate(req.params.id, updateData, { new: true });
@@ -224,7 +269,7 @@ app.put('/api/products/:id', upload.single('image'), async (req, res) => {
   }
 });
 
-// Delete product + remove its uploaded WebP file / Cloudinary asset if present
+// Delete product + remove its uploaded WebP file / Cloudinary asset(s) if present
 app.delete('/api/products/:id', async (req, res) => {
   try {
     const deleted = await Product.findByIdAndDelete(req.params.id);
@@ -236,8 +281,12 @@ app.delete('/api/products/:id', async (req, res) => {
       const fileName = path.basename(deleted.imageUrl);
       await fs.unlink(path.join(uploadsDir, fileName)).catch(() => {});
     }
-    if (deleted.imagePublicId) {
-      await cloudinary.uploader.destroy(deleted.imagePublicId).catch(() => {});
+
+    const publicIds = Array.from(
+      new Set([deleted.imagePublicId, ...(deleted.imagePublicIds || [])].filter(Boolean))
+    );
+    for (const pid of publicIds) {
+      await cloudinary.uploader.destroy(pid).catch(() => {});
     }
 
     res.json({ message: 'Product deleted', id: req.params.id });
@@ -258,7 +307,19 @@ app.get('/api/inquiries', async (req, res) => {
 
 app.post('/api/inquiries', async (req, res) => {
   try {
-    const created = await Inquiry.create(req.body || {});
+    const body = req.body || {};
+    const created = await Inquiry.create({
+      name: body.name || 'Website Visitor',
+      company: body.company || '',
+      phone: body.phone || '',
+      email: body.email || '',
+      productId: body.productId || '',
+      productName: body.productName || 'General Inquiry',
+      type: ['email', 'quote', 'call'].includes(body.type) ? body.type : 'quote',
+      clickedAt: body.clickedAt ? new Date(body.clickedAt) : new Date(),
+      status: body.status || 'new',
+      message: body.message || ''
+    });
     res.status(201).json(created);
   } catch (err) {
     res.status(400).json({ message: err.message || 'Failed to save inquiry' });
@@ -276,6 +337,16 @@ app.patch('/api/inquiries/:id', async (req, res) => {
     res.json(updated);
   } catch {
     res.status(400).json({ message: 'Failed to update inquiry' });
+  }
+});
+
+app.delete('/api/inquiries/:id', async (req, res) => {
+  try {
+    const deleted = await Inquiry.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ message: 'Inquiry not found' });
+    res.json({ message: 'Inquiry deleted', id: req.params.id });
+  } catch {
+    res.status(400).json({ message: 'Invalid inquiry ID' });
   }
 });
 
